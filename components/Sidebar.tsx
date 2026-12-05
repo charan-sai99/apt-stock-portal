@@ -4,8 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
-  Activity, Boxes, ClipboardList, Eye, FileClock, KeyRound, LayoutDashboard, LogOut, Menu,
-  RefreshCw, Users, X,
+  Activity, Boxes, ClipboardList, Eye, FileClock, FilePen, KeyRound, LayoutDashboard, LogOut, Menu,
+  Package, PackageCheck, RefreshCw, Tag, Truck, Users, X,
 } from "lucide-react";
 import { Brand } from "@/components/GeoMark";
 import type { Profile } from "@/lib/types";
@@ -19,13 +19,20 @@ function navFor(role: Profile["role"]): { title: string; items: Item[] }[] {
         { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
         { href: "/entry", label: "Quick entry", icon: ClipboardList },
         { href: "/register", label: "Count log", icon: FileClock },
+        { href: "/paper", label: "Paper records", icon: FilePen },
         { href: "/activity", label: "Audit & activity", icon: Activity },
         { href: "/stock", label: "Customer view", icon: Eye },
+      ] },
+      { title: "Packing", items: [
+        { href: "/packing", label: "Pack & tag", icon: Package },
+        { href: "/packets", label: "Packed stock", icon: PackageCheck },
+        { href: "/dispatch", label: "Dispatch", icon: Truck },
       ] },
       { title: "Administration", items: [
         { href: "/admin/catalogue", label: "Catalogue & units", icon: Boxes },
         { href: "/admin/users", label: "Users & access", icon: Users },
         { href: "/admin/zoho", label: "Zoho Books sync", icon: RefreshCw },
+        { href: "/admin/labels", label: "Label settings", icon: Tag },
       ] },
     ];
   }
@@ -33,7 +40,12 @@ function navFor(role: Profile["role"]): { title: string; items: Item[] }[] {
     return [{ title: "Operations", items: [
       { href: "/entry", label: "Quick entry", icon: ClipboardList },
       { href: "/register", label: "Count log", icon: FileClock },
+      { href: "/paper", label: "Paper records", icon: FilePen },
       { href: "/stock", label: "Customer view", icon: Eye },
+    ] }, { title: "Packing", items: [
+      { href: "/packing", label: "Pack & tag", icon: Package },
+      { href: "/packets", label: "Packed stock", icon: PackageCheck },
+      { href: "/dispatch", label: "Dispatch", icon: Truck },
     ] }];
   }
   return [{ title: "Stock", items: [{ href: "/stock", label: "Stock availability", icon: Boxes }] }];

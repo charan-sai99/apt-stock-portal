@@ -64,3 +64,12 @@ export function endOfFactoryDayIso(date: string, tz = DEFAULT_TZ) {
   const guess = Date.UTC(y, m - 1, d, 23, 59, 59, 999);
   return new Date(guess - tzOffsetMs(new Date(guess), tz)).toISOString();
 }
+
+/** ISO instant for a factory-local date ("2026-10-01") and time ("18:00"). */
+export function factoryLocalIso(date: string, time: string, tz = DEFAULT_TZ) {
+  const [y, m, d] = date.split("-").map(Number);
+  const [hh, mm] = time.split(":").map(Number);
+  const guess = Date.UTC(y, m - 1, d, hh, mm, 0, 0);
+  const first = guess - tzOffsetMs(new Date(guess), tz);
+  return new Date(guess - tzOffsetMs(new Date(first), tz)).toISOString();
+}

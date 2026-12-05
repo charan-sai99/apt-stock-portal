@@ -701,3 +701,187 @@ describe("Quick entry — live stock counts (0010)", () => {
     expect(h.h.can_delete).toBe(false);
   });
 });
+
+describe("Packing & dispatch (0011)", () => {
+  let part: string, part2: string, dispatchId: number, codes: string[] = [];
+  let pOp1: string, pOp2: string, pAdmin: string;
+  const pack = (uid: string, item: string, qtys: unknown[], who = [pOp1, pOp2, pAdmin]) =>
+    db.as(uid, "select * from public.create_packets($1,$2::jsonb,$3,$4,$5,$6,$7)", [item, JSON.stringify(qtys), "B4", "2", who[0], who[1], who[2]]);
+
+  beforeAll(async () => {
+    const rows = await db.super("select zoho_item_id from zoho_items where unit is not null and item_source='zoho' and include_in_stock order by zoho_item_id offset 5 limit 2");
+    part = rows[0].zoho_item_id; part2 = rows[1].zoho_item_id;
+    const people = await db.super("select id, profile_id from packing_people");
+    const pid = (u: string) => people.find((x: any) => x.profile_id === u).id;
+    pOp1 = pid(op1); pOp2 = pid(op2); pAdmin = pid(admin);
+  });
+
+  it("staff list holds logins automatically (not customers)", async () => {
+    const staff = await db.as(op1, "select * from public.packing_staff()");
+    expect(staff.map((s: any) => s.id)).toEqual(expect.arrayContaining([pOp1, pOp2, pAdmin]));
+    expect(staff.map((s: any) => s.display_name)).not.toContain("Customer Buyer");
+    expect(staff.find((s: any) => s.id === pOp1).has_login).toBe(true);
+    await expect(db.as(customer, "select * from public.packing_staff()")).rejects.toThrow(/permission/);
+  });
+
+  it("packs packets with codes, people and a short last packet; audited", async () => {
+    const pk = await pack(op1, part, [1000, 1000, 1000, "770"]);
+    expect(pk).toHaveLength(4);
+    codes = pk.map((p: any) => p.code);
+    codes.forEach((c) => expect(c).toMatch(/^PKT-\d{6}$/));
+    expect(pk.map((p: any) => Number(p.quantity))).toEqual([1000, 1000, 1000, 770]);
+    expect(pk[0]).toMatchObject({ packer_name: "Operator One", qc_checker_name: "Operator Two", qc_inspector_name: "Factory Manager", batch_no: "B4", cavity: "2", status: "in_stock", recorded_by_name: "Operator One" });
+    const [log] = await db.as(admin, "select * from audit_logs where action='packets_packed' order by id desc limit 1");
+    expect(Number(log.new_quantity)).toBe(3770);
+    expect(log.details.codes).toEqual(codes);
+    const [sum] = await db.as(op2, "select * from public.packed_stock_summary() where zoho_item_id=$1", [part]);
+    expect([Number(sum.packets), Number(sum.quantity)]).toEqual([4, 3770]);
+  });
+
+  it("validates packing input and permissions", async () => {
+    await expect(pack(op1, part, [])).rejects.toThrow(/between 1 and 500/);
+    await expect(pack(op1, part, [0])).rejects.toThrow(/more than 0/);
+    await expect(pack(op1, part, [-5])).rejects.toThrow(/negative/);
+    await expect(pack(op1, part, [10], [customer, pOp2, pAdmin])).rejects.toThrow(/who packed/);
+    await expect(pack(op1, "SVC-1", [10])).rejects.toThrow(/not in the stock catalogue/);
+    await expect(pack(customer, part, [10])).rejects.toThrow(/permission/);
+    expect(await db.as(customer, "select * from packets")).toHaveLength(0);
+    await expect(db.super("update packets set quantity = 1")).rejects.toThrow(/only be changed through the portal/);
+  });
+
+  it("scanning builds a dispatch; wrong scans are refused with a clear reason", async () => {
+    const [d] = await db.as(op2, "select * from public.save_dispatch(null,'M/s. SUPRAJIT ENGINEERING LTD','103200009',null,null,null)");
+    dispatchId = d.id;
+    expect(d.code).toMatch(/^DSP-\d{5}$/);
+    const qrText = `https://apt-stock.netlify.app/p/${codes[0]}\nAPT | X | Y\nQTY 1000 | PKD 28.11.2026\nQC A/B`;
+    const [r1] = await db.as(op2, "select public.dispatch_add_packet($1,$2) r", [dispatchId, qrText]);
+    expect(r1.r.code).toBe(codes[0]);
+    await db.as(op2, "select public.dispatch_add_packet($1,$2)", [dispatchId, codes[1].toLowerCase()]);
+    await expect(db.as(op2, "select public.dispatch_add_packet($1,$2)", [dispatchId, codes[0]])).rejects.toThrow(/already in this dispatch/);
+    await expect(db.as(op2, "select public.dispatch_add_packet($1,'hello')", [dispatchId])).rejects.toThrow(/Not a packet code/);
+    await expect(db.as(op2, "select public.dispatch_add_packet($1,'PKT-999999')", [dispatchId])).rejects.toThrow(/does not exist/);
+    const [d2] = await db.as(op1, "select * from public.save_dispatch(null,'Other Customer',null,null,null,null)");
+    await expect(db.as(op1, "select public.dispatch_add_packet($1,$2)", [d2.id, codes[1]])).rejects.toThrow(/another open dispatch/);
+    await db.as(op1, "select public.void_packet($1,'Damaged packet')", [codes[3]]);
+    await expect(db.as(op2, "select public.dispatch_add_packet($1,$2)", [dispatchId, codes[3]])).rejects.toThrow(/voided/);
+    await db.as(op2, "select public.dispatch_add_packet($1,$2)", [dispatchId, codes[2]]);
+    await db.as(op2, "select public.dispatch_remove_packet($1,$2)", [dispatchId, codes[2]]);
+    const inD = await db.super("select code from packets where dispatch_id=$1 order by id", [dispatchId]);
+    expect(inD.map((x: any) => x.code)).toEqual([codes[0], codes[1]]);
+  });
+
+  it("invoice number can be added later; finishing moves packets out of stock", async () => {
+    await expect(db.as(op1, "select public.finish_dispatch($1)", [(await db.super("select id from dispatches where customer_name='Other Customer'"))[0].id])).rejects.toThrow(/at least one packet/);
+    await db.as(op2, "select * from public.save_dispatch($1,'M/s. SUPRAJIT ENGINEERING LTD','103200009','2425 / 0187','2026-11-29',null)", [dispatchId]);
+    const [fin] = await db.as(op2, "select * from public.finish_dispatch($1)", [dispatchId]);
+    expect(fin).toMatchObject({ status: "dispatched", invoice_number: "2425 / 0187", dispatched_by_name: "Operator Two" });
+    const st = await db.super("select code, status from packets where code = any($1) order by id", [codes]);
+    expect(st.map((x: any) => x.status)).toEqual(["dispatched", "dispatched", "in_stock", "void"]);
+    const [sum] = await db.as(op2, "select * from public.packed_stock_summary() where zoho_item_id=$1", [part]);
+    expect([Number(sum.packets), Number(sum.quantity)]).toEqual([1, 1000]);
+    await expect(db.as(op2, "select public.dispatch_add_packet($1,$2)", [dispatchId, codes[2]])).rejects.toThrow(/already finished/);
+    await expect(db.as(op2, "select * from public.save_dispatch($1,'Some Customer','1','2',null,null)", [dispatchId])).rejects.toThrow(/only the administrator/);
+    await db.as(admin, "select * from public.save_dispatch($1,'M/s. SUPRAJIT ENGINEERING LTD','103200009','2425 / 0188','2026-11-29',null)", [dispatchId]);
+    const [log] = await db.as(admin, "select details from audit_logs where action='dispatch_updated' order by id desc limit 1");
+    expect(log.details.previous.invoice).toBe("2425 / 0187");
+    expect(log.details.new.invoice).toBe("2425 / 0188");
+  });
+
+  it("admin can delete a dispatch (packets back to stock); label settings are admin-only", async () => {
+    await expect(db.as(op1, "select public.admin_delete_dispatch($1,'trying it')", [dispatchId])).rejects.toThrow(/permission/);
+    const [r] = await db.as(admin, "select public.admin_delete_dispatch($1,'Wrong invoice batch') r", [dispatchId]);
+    expect(r.r.packets_returned).toBe(2);
+    const back = await db.super("select status, dispatch_id from packets where code = any($1) order by id limit 2", [codes]);
+    expect(back.every((b: any) => b.status === "in_stock" && b.dispatch_id === null)).toBe(true);
+    await expect(db.as(op1, "select public.admin_set_label_settings('{\"label_site_url\":\"x\"}')")).rejects.toThrow(/permission/);
+    await db.as(admin, "select public.admin_set_label_settings('{\"label_site_url\":\"https://apt-stock.netlify.app\"}')");
+    const [ls] = await db.as(op1, "select public.label_settings() s");
+    expect(ls.s.label_site_url).toBe("https://apt-stock.netlify.app");
+    expect(ls.s.label_company_name).toBe("M/s. AXIS PLASTICS TRANSITION");
+  });
+});
+
+describe("Packing & QC people, more operator logins (0012)", () => {
+  it("admin adds people without logins; duplicates skipped; operators cannot", async () => {
+    const [r] = await db.as(admin, "select public.admin_add_packing_people($1::jsonb) r", [JSON.stringify(["Ravi Kiran", "  suma   prakash ", "Ravi kiran", "", "Operator One"])]);
+    expect(r.r.added).toEqual(["Ravi Kiran", "suma prakash"]);
+    expect(r.r.skipped).toEqual(["Ravi kiran", "Operator One"]);
+    await expect(db.as(op1, "select public.admin_add_packing_people('[\"X Y\"]')")).rejects.toThrow(/permission/);
+    const staff = await db.as(op2, "select * from public.packing_staff()");
+    const ravi = staff.find((s: any) => s.display_name === "Ravi Kiran");
+    expect(ravi).toMatchObject({ has_login: false, has_photo: false });
+  });
+
+  it("people from the list can pack and check; deactivated people disappear and are refused", async () => {
+    const [ravi] = await db.super("select id from packing_people where display_name='Ravi Kiran'");
+    const [suma] = await db.super("select id from packing_people where display_name='suma prakash'");
+    const [item] = await db.super("select zoho_item_id from zoho_items where unit is not null and item_source='zoho' and include_in_stock order by zoho_item_id offset 7 limit 1");
+    const [pk] = await db.as(op1, "select * from public.create_packets($1,'[50]'::jsonb,null,null,$2,$3,$2)", [item.zoho_item_id, ravi.id, suma.id]);
+    expect(pk).toMatchObject({ packer_name: "Ravi Kiran", qc_checker_name: "suma prakash" });
+    const [u] = await db.as(admin, "select * from public.admin_update_packing_person($1,'Suma Prakash','QC Inspector',false,10)", [suma.id]);
+    expect(u).toMatchObject({ display_name: "Suma Prakash", designation: "QC Inspector", is_active: false });
+    expect((await db.as(op1, "select * from public.packing_staff()")).map((s: any) => s.id)).not.toContain(suma.id);
+    await expect(db.as(op1, "select * from public.create_packets($1,'[50]'::jsonb,null,null,$2,$3,$2)", [item.zoho_item_id, ravi.id, suma.id])).rejects.toThrow(/QC checker/);
+    await expect(db.as(admin, "select * from public.admin_update_packing_person($1,'Ravi Kiran',null,true,1)", [suma.id])).rejects.toThrow(/already on the list/);
+  });
+
+  it("photos are admin-set, staff-readable, validated", async () => {
+    const [ravi] = await db.super("select id from packing_people where display_name='Ravi Kiran'");
+    await db.as(admin, "select public.admin_set_packing_person_photo($1,'image/jpeg','QUJD')", [ravi.id]);
+    const [ph] = await db.as(op1, "select * from public.packing_person_photo($1)", [ravi.id]);
+    expect(ph).toMatchObject({ content_type: "image/jpeg", data_base64: "QUJD" });
+    await expect(db.as(customer, "select * from public.packing_person_photo($1)", [ravi.id])).rejects.toThrow(/permission/);
+    await expect(db.as(admin, "select public.admin_set_packing_person_photo($1,'image/gif','QUJD')", [ravi.id])).rejects.toThrow(/JPEG/);
+    await expect(db.as(op1, "select public.admin_set_packing_person_photo($1,'image/jpeg','QUJD')", [ravi.id])).rejects.toThrow(/permission/);
+    await expect(db.as(customer, "select * from packing_people")).resolves.toHaveLength(0);
+  });
+
+  it("up to 9 stock-operator logins with automatic slots", async () => {
+    const ids: string[] = [];
+    for (const n of ["Darshan", "Eshwar", "Vishnu Sai Jagadesan"]) {
+      const [u] = await db.super("insert into auth.users(id, email) values (gen_random_uuid(), $1) returning id", [`${n.split(" ")[0].toLowerCase()}@apt.test`]);
+      const [p] = await db.as(admin, "select * from public.admin_upsert_profile($1,$2,'operator',null,true)", [u.id, n]);
+      ids.push(p.id);
+      expect(p.operator_slot).toBeGreaterThanOrEqual(3);
+    }
+    const slots = (await db.super("select operator_slot from profiles where role='operator' and is_active order by operator_slot")).map((r: any) => r.operator_slot);
+    expect(new Set(slots).size).toBe(slots.length);
+    const names = (await db.super("select display_name from packing_people where profile_id = any($1)", [ids])).map((r: any) => r.display_name);
+    expect(names.sort()).toEqual(["Darshan", "Eshwar", "Vishnu Sai Jagadesan"]);
+  });
+});
+
+describe("Paper records — historical counts (0013)", () => {
+  let a: string, b: string;
+  beforeAll(async () => {
+    const rows = await db.super("select zoho_item_id from zoho_items where unit is not null and item_source='zoho' and include_in_stock order by zoho_item_id offset 20 limit 2");
+    a = rows[0].zoho_item_id; b = rows[1].zoho_item_id;
+  });
+  const paper = (uid: string, at: string, entries: unknown[], note: string | null = "Register p.12") =>
+    db.as(uid, "select public.record_paper_counts($1::timestamptz, $2::jsonb, $3) r", [at, JSON.stringify(entries), note]);
+
+  it("records old counts with the paper date; a newer live count stays the current stock", async () => {
+    await db.as(op1, "select public.record_count($1,'500',null,false)", [a]);
+    const [r] = await paper(op2, "2026-10-01T18:00:00+05:30", [{ zoho_item_id: a, quantity: "1200" }, { zoho_item_id: b, quantity: 75 }]);
+    expect(r.r.saved).toBe(2);
+    expect(r.r.newer_count_exists).toHaveLength(1);
+    const [live] = await db.as(customer, "select * from public.customer_stock() where zoho_item_id=$1", [a]);
+    expect(Number(live.quantity)).toBe(500);
+    const [old] = await db.as(customer, "select * from public.customer_stock('2026-10-02T00:00:00+05:30') where zoho_item_id=$1", [a]);
+    expect(Number(old.quantity)).toBe(1200);
+    const day = await db.as(op1, "select * from public.counts_on_day('2026-10-01') where zoho_item_id=$1", [b]);
+    expect(day[0]).toMatchObject({ source: "paper", paper_note: "Register p.12", counted_by_name: "Operator Two" });
+    const [log] = await db.as(admin, "select * from audit_logs where action='paper_count_recorded' order by id desc limit 1");
+    expect(log.details.note).toBe("Register p.12");
+  });
+
+  it("refuses future dates, duplicates, bad quantities and customers; nothing partial is saved", async () => {
+    const before = (await db.super("select count(*)::int n from stock_counts"))[0].n;
+    await expect(paper(op1, "2099-01-01T10:00:00Z", [{ zoho_item_id: a, quantity: 1 }])).rejects.toThrow(/future/);
+    await expect(paper(op1, "2026-10-02T10:00:00Z", [{ zoho_item_id: a, quantity: 1 }, { zoho_item_id: a, quantity: 2 }])).rejects.toThrow(/twice/);
+    await expect(paper(op1, "2026-10-02T10:00:00Z", [{ zoho_item_id: b, quantity: 3 }, { zoho_item_id: a, quantity: -1 }])).rejects.toThrow(/negative/);
+    await expect(paper(op1, "2026-10-02T10:00:00Z", [])).rejects.toThrow(/at least one/);
+    await expect(paper(customer, "2026-10-02T10:00:00Z", [{ zoho_item_id: a, quantity: 1 }])).rejects.toThrow(/permission/);
+    expect((await db.super("select count(*)::int n from stock_counts"))[0].n).toBe(before);
+  });
+});

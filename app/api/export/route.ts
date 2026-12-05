@@ -69,6 +69,8 @@ export async function GET(request: NextRequest) {
       { header: "Quantity", value: (r) => Number(r.quantity) },
       { header: "Unit", value: (r) => r.unit, width: 8 },
       { header: "Counted by", value: (r) => r.counted_by_name, width: 20 },
+      { header: "Source", value: (r) => (r.source === "paper" ? `Paper register${r.paper_note ? ` – ${r.paper_note}` : ""}` : "Live"), width: 24 },
+      { header: `Entered at (${tz})`, value: (r) => ts(r.created_at), width: 24 },
       { header: "Corrections", value: (r) => r.correction_count, width: 12 },
       { header: "Last corrected by", value: (r) => r.corrected_by_name, width: 20 },
       { header: `Last corrected at (${tz})`, value: (r) => ts(r.corrected_at), width: 24 },

@@ -17,7 +17,7 @@ function parse(formData: FormData) {
     email: String(formData.get("email") ?? "").trim().toLowerCase(),
     displayName: String(formData.get("display_name") ?? "").trim(),
     role,
-    slot: role === "operator" ? Number(slotRaw) : null,
+    slot: role === "operator" && slotRaw ? Number(slotRaw) : null,
     password: String(formData.get("password") ?? ""),
     isActive: formData.get("is_active") !== "false",
   };
@@ -30,7 +30,6 @@ export async function createUserAction(_: UserFormState, formData: FormData): Pr
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) return { error: "Enter a valid email address." };
     if (f.displayName.length < 2) return { error: "Enter the person's name." };
     if (!ROLES.includes(f.role)) return { error: "Choose a role." };
-    if (f.role === "operator" && f.slot !== 1 && f.slot !== 2) return { error: "Choose operator slot 1 or 2." };
     if (f.password.length < 10) return { error: "Temporary password must be at least 10 characters." };
 
     const admin = createAdminClient();
@@ -103,4 +102,45 @@ export async function deleteUserAction(userId: string) {
   } catch (e) {
     return { ok: false as const, error: e instanceof Error ? e.message : "Delete failed." };
   }
+}
+
+// ---- Packing & QC people (no login) ----
+type R<T = null> = { ok: true; data: T } | { ok: false; error: string };
+const err = (e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : "Something went wrong." });
+
+export async function addPackingPeopleAction(text: string): Promise<R<{ added: string[]; skipped: string[] }>> {
+  try {
+    await assertRole(["admin"]);
+    const names = text.split(/[\n,;]+/).map((n) => n.trim()).filter(Boolean);
+    if (!names.length) return { ok: false, error: "Type at least one name." };
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("admin_add_packing_people", { p_names: names });
+    if (error) return { ok: false, error: error.message };
+    revalidatePath("/admin/users");
+    return { ok: true, data: data as { added: string[]; skipped: string[] } };
+  } catch (e) { return err(e); }
+}
+
+export async function updatePackingPersonAction(id: string, name: string, designation: string, active: boolean, order: number): Promise<R> {
+  try {
+    await assertRole(["admin"]);
+    const supabase = await createClient();
+    const { error } = await supabase.rpc("admin_update_packing_person", {
+      p_id: id, p_display_name: name, p_designation: designation, p_is_active: active, p_display_order: order,
+    });
+    if (error) return { ok: false, error: error.message };
+    revalidatePath("/admin/users");
+    return { ok: true, data: null };
+  } catch (e) { return err(e); }
+}
+
+export async function setPackingPhotoAction(id: string, contentType: string, base64: string): Promise<R> {
+  try {
+    await assertRole(["admin"]);
+    const supabase = await createClient();
+    const { error } = await supabase.rpc("admin_set_packing_person_photo", { p_id: id, p_content_type: contentType, p_data_base64: base64 });
+    if (error) return { ok: false, error: error.message };
+    revalidatePath("/admin/users");
+    return { ok: true, data: null };
+  } catch (e) { return err(e); }
 }

@@ -7,14 +7,13 @@ import { createUserAction, deleteUserAction, resetPasswordAction, updateUserActi
 
 const ROLE_OPTIONS = [
   { value: "admin|", label: "ADMIN — manager" },
-  { value: "operator|1", label: "STOCK_OPERATOR_1" },
-  { value: "operator|2", label: "STOCK_OPERATOR_2" },
+  { value: "operator|", label: "STOCK_OPERATOR — counting & packing" },
   { value: "customer|", label: "CUSTOMER — read-only" },
 ];
 
 export function CreateUserForm({ disabled }: { disabled: boolean }) {
   const [state, action, pending] = useActionState<UserFormState, FormData>(createUserAction, {});
-  const [roleSel, setRoleSel] = useState("operator|1");
+  const [roleSel, setRoleSel] = useState("operator|");
   const [role, slot] = roleSel.split("|");
   return (
     <form action={action} className="card h-fit space-y-4 p-5">
@@ -40,7 +39,7 @@ type U = { id: string; display_name: string; email: string | null; role: Role; o
 export function UserRow({ user, isSelf, created, canReset }: { user: U; isSelf: boolean; created: string; canReset: boolean }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(user.display_name);
-  const [roleSel, setRoleSel] = useState(`${user.role}|${user.operator_slot ?? ""}`);
+  const [roleSel, setRoleSel] = useState(`${user.role}|`);
   const [active, setActive] = useState(user.is_active);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();

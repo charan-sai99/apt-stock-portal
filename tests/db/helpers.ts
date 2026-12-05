@@ -42,6 +42,9 @@ export async function resetDatabase() {
     "supabase/migrations/0008_admin_delete_users.sql",
     "supabase/migrations/0009_hourly_updates.sql",
     "supabase/migrations/0010_quick_entry_stock_counts.sql",
+    "supabase/migrations/0011_packing_and_dispatch.sql",
+    "supabase/migrations/0012_packing_people_and_more_operators.sql",
+    "supabase/migrations/0013_paper_records.sql",
     "supabase/seed/zoho_items_seed.sql",
   ]) {
     await c.query(readFileSync(join(root, f), "utf8"));

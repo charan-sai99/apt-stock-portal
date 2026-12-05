@@ -3,7 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, PencilLine, Search, Trash2, X } from "lucide-react";
-import { formatQty, formatTime } from "@/lib/format";
+import { formatDateTime, formatQty, formatTime } from "@/lib/format";
 import { matchesSearch } from "@/lib/validation";
 import type { CountRow } from "@/lib/types";
 import { amendCountAction, deleteCountAction } from "./actions";
@@ -46,7 +46,7 @@ export function CountLog({ rows, timezone, isAdmin }: { rows: CountRow[]; timezo
               <tr key={r.id}>
                 <td className="whitespace-nowrap font-semibold tabular-nums">{formatTime(r.counted_at, timezone)}</td>
                 <td>
-                  <div className="font-semibold leading-snug [overflow-wrap:anywhere]">{r.item_name}</div>
+                  <div className="font-semibold leading-snug [overflow-wrap:anywhere]">{r.item_name}{r.source === "paper" && <span className="tag tag-warn ml-1.5 align-middle" title={`Typed in from the paper register${r.paper_note ? ` (${r.paper_note})` : ""}. Entered ${formatDateTime(r.created_at)}.`}>Paper</span>}</div>
                   <div className="text-[11px] text-graphite-400">{r.part_code ? <span className="font-mono">{r.part_code}</span> : null}<span className="sm:hidden"> · {r.counted_by_name}</span></div>
                 </td>
                 <td className="text-right font-bold tabular-nums">{formatQty(r.quantity)} <span className="text-xs font-medium text-accent">{r.unit}</span></td>

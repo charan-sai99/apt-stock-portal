@@ -102,6 +102,8 @@ export type CountRow = {
   corrected_at: string | null;
   corrected_by_name: string | null;
   correction_count: number;
+  source?: "live" | "paper";
+  paper_note?: string | null;
 };
 
 export type CustomerStockRow = {

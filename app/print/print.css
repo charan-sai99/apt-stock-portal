@@ -1,0 +1,38 @@
+/* A4 sheet cut by hand into 3 x 7 labels of 70 x 42.4 mm. */
+@page { size: A4; margin: 0; }
+.sheet { width: 210mm; height: 297mm; position: relative; background: #fff; overflow: hidden; margin: 0 auto 8mm; box-shadow: 0 2px 12px rgb(0 0 0 / .15); }
+.grid21 { position: absolute; display: grid; grid-template-columns: repeat(3, 70mm); grid-template-rows: repeat(7, 42.4mm); }
+.cell { box-sizing: border-box; border-right: .2mm dashed #b8bcc6; border-bottom: .2mm dashed #b8bcc6; overflow: hidden; color: #000; font-family: "DM Sans", Arial, sans-serif; }
+.cell:nth-child(3n) { border-right: none; }
+.cell:nth-last-child(-n+3) { border-bottom: none; }
+.cell svg { display: block; width: 100%; height: 100%; }
+.tag { display: grid; grid-template-columns: 25mm minmax(0, 1fr); gap: 2.6mm; padding: 3mm 3mm; align-items: center; height: 100%; box-sizing: border-box; }
+.tag .meta { font-size: 7.3pt; line-height: 1.32; min-width: 0; overflow: hidden; }
+.tag .meta > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tag .meta > .name { font-weight: 700; font-size: 9.2pt; line-height: 1.12; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.tag .meta > .name.n2 { font-size: 8pt; }
+.tag .meta > .name.n3 { font-size: 7pt; -webkit-line-clamp: 3; }
+.cust .row > .pname { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.12; }
+.cust .pname.n2 { font-size: 6.4pt; }
+.cust .pname.n3 { font-size: 5.8pt; }
+.tag .code { font-family: ui-monospace, Menlo, monospace; font-weight: 700; font-size: 8.4pt; margin-top: 1.4mm; text-align: center; letter-spacing: .02em; }
+.tag .qty { font-size: 12.5pt; font-weight: 800; margin: .8mm 0; }
+.tag .brand { font-weight: 800; font-size: 6.6pt; letter-spacing: .14em; color: #333; }
+.cust { padding: 2.2mm 2.6mm; height: 100%; box-sizing: border-box; font-size: 6.9pt; line-height: 1.24; display: flex; flex-direction: column; }
+.cust .row { display: flex; gap: 2mm; }
+.cust .row > div { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cust b { font-weight: 700; }
+.cust .top { display: grid; grid-template-columns: minmax(0, 1fr) 15mm; gap: 1.6mm; }
+.cust .from { margin-top: auto; border-top: .2mm solid #000; padding-top: .7mm; font-size: 6.3pt; line-height: 1.18; }
+.toolbar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 16px; background: #17191e; color: #fff; font: 13px "DM Sans", sans-serif; margin-bottom: 12px; }
+.toolbar input, .toolbar select { color: #000; border-radius: 6px; padding: 4px 6px; width: 64px; }
+.toolbar button { background: #e8542f; color: #fff; font-weight: 700; padding: 7px 14px; border-radius: 8px; }
+.toolbar .hint { opacity: .7; font-size: 12px; }
+@media print {
+  body { background: #fff !important; }
+  .toolbar { display: none !important; }
+  .sheet { margin: 0; box-shadow: none; page-break-after: always; break-after: page; }
+  .sheet:last-child { page-break-after: auto; break-after: auto; }
+  .cell { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+@media screen { body { background: #e6e8ec; } }
